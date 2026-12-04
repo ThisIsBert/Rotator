@@ -17,7 +17,13 @@
     <aside id="axis-tools" aria-label="Experimentelle Zusatzachse">
       <button id="axis" aria-label="Zusatzachse wählen (experimentell)" aria-pressed="false" title="Zusatzachse wählen / abwählen"><svg viewBox="0 0 24 24"><circle cx="10" cy="12" r="8"/><circle cx="15" cy="8" r="3"/><path d="M7 12h6m-3-3v6"/></svg></button>
       <button id="tracer" aria-label="Automatische Stiftspitze setzen oder beenden" aria-pressed="false" title="Automatische Stiftspitze setzen / beenden" hidden><svg viewBox="0 0 24 24"><path d="M3 19c4-8 9-11 13-7s-2 9-6 5 0-11 9-12"/><circle cx="19" cy="5" r="2" fill="currentColor"/></svg></button>
-      <button id="axis-rate" aria-label="Drehverhältnis ändern" title="Zusätzliche Umdrehungen pro Hauptumdrehung" hidden>1×</button>
+      <div id="axis-rate-control" hidden>
+        <div class="axis-rate-header">
+          <label for="axis-rate">Drehverhältnis</label>
+          <span class="axis-rate-number"><input id="axis-rate-value" type="number" min="-20" max="20" step="0.01" value="1.00" inputmode="decimal" aria-label="Drehverhältnis exakt eingeben">×</span>
+        </div>
+        <input id="axis-rate" type="range" min="-20" max="20" step="0.01" value="1" aria-label="Zusätzliche Umdrehungen pro Hauptumdrehung">
+      </div>
       <span id="axis-message" role="status" aria-live="polite"></span>
     </aside>
     <nav aria-label="Zeichenwerkzeuge">

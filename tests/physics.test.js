@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {advance,angleDelta,toDisc,strokeSamples,axisPoint,axisStrokeSamples,TAU,MAX_SPEED} from '../public/physics.js';
+import {advance,angleDelta,toDisc,strokeSamples,axisPoint,axisStrokeSamples,axisRotation,retuneAxis,TAU,MAX_SPEED} from '../public/physics.js';
 test('inertia is frame-rate independent',()=>{
   const one=advance(0,40,1);let many={angle:0,speed:40};
   for(let i=0;i<120;i++)many=advance(many.angle,many.speed,1/120);
@@ -43,9 +43,35 @@ test('secondary rotation produces a noncircular closed curve for a stationary pe
 });
 test('secondary axis samples remain continuous at maximum speed and all ratios, in both directions',()=>{
   const from={x:.8,y:.05},to={x:-.1,y:.3};
-  for(const rate of [1,2,3])for(const direction of [-1,1]){
+  for(const rate of [-20,-3.75,-1,0,1,2.01,3,20])for(const direction of [-1,1]){
     const axis={x:.5,y:.1,rate,phase:0};
     const samples=axisStrokeSamples(from,to,.2,.2+direction*MAX_SPEED*.05,axis);
     for(let i=1;i<samples.length;i++)assert.ok(Math.hypot(samples[i].x-samples[i-1].x,samples[i].y-samples[i-1].y)<=.00200001);
+  }
+});
+
+test('changing the rate in flight preserves the exact tip position and the sample seam',()=>{
+  const pos={x:.65,y:.1},axis={x:.25,y:-.2,rate:2.5,phase:.3};
+  const angle=8.7,next=retuneAxis(axis,angle,-17.35);
+  const a=axisPoint(pos,angle,axis),b=axisPoint(pos,angle,next);
+  assert.ok(Math.hypot(a.x-b.x,a.y-b.y)<1e-12);
+  const before=axisStrokeSamples(pos,pos,angle-.1,angle,axis).at(-1);
+  const after=axisStrokeSamples(pos,pos,angle,angle+.1,next)[0];
+  assert.ok(Math.hypot(before.x-after.x,before.y-after.y)<1e-12);
+});
+test('multiple rate changes integrate signed angle increments, including zero and reversal',()=>{
+  let axis={x:.25,y:.1,rate:2.5,phase:0},angle=0,expected=0;
+  for(const [delta,rate] of [[.7,-3.25],[.5,0],[1.2,20],[-.4,-20],[.8,1.01]]){
+    expected+=axis.rate*delta;angle+=delta;
+    axis=retuneAxis(axis,angle,rate);
+    assert.ok(Math.abs(angleDelta(axisRotation(angle,axis),expected))<1e-12);
+  }
+  assert.ok(Math.abs(angleDelta(axisRotation(angle+.3,axis),expected+.3*1.01))<1e-12);
+});
+test('zero additional rotation on a fresh contact matches the original drawing mode',()=>{
+  const axis={x:.55,y:-.1,rate:0,phase:0},pos={x:.75,y:.3};
+  for(const a of [-4,0,2.3,15]){
+    const p=axisPoint(pos,a,axis),q=toDisc(pos.x,pos.y,a);
+    assert.ok(Math.hypot(p.x-q.x,p.y-q.y)<1e-12);
   }
 });

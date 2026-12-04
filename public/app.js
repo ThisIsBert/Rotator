@@ -1,5 +1,5 @@
 import {setupColorPicker} from './color-picker.js';
-import {TAU, MAX_SPEED, advance, angleDelta, toDisc, strokeSamples, axisPoint, axisStrokeSamples} from './physics.js';
+import {TAU, MAX_SPEED, advance, angleDelta, toDisc, strokeSamples, axisPoint, axisStrokeSamples, retuneAxis} from './physics.js';
 import {WIDTHS, contactPressure, strokeWidth, nextHue, recentColors} from './brush.js';
 import {RotationBlur} from './rotation-blur.js';
 import {setupGallery} from './gallery.js';
@@ -16,6 +16,9 @@ let width=0,height=0,cx=0,cy=0,r=0,dpr=1;
 let angle=0,speed=0,lastTime=performance.now(),tool='pen',size=0;
 let dirty=false,saveTimer,db,restoring=true,installPrompt;
 let axis=null,pickingAxis=false,tracer=null,pickingTrace=false,axisRate=1;
+const rateControl=document.querySelector('#axis-rate-control');
+const rateSlider=document.querySelector('#axis-rate');
+const rateField=document.querySelector('#axis-rate-value');
 let color='#ffffff',rainbow=false,rainbowHue=0,pressureEnabled=true,recents=[];
 try {
   const prefs=JSON.parse(localStorage.getItem('rotator-brush')||'{}');
@@ -60,10 +63,9 @@ function findAxis(pos){
 function updateAxisUI(message){
   buttons.axis.setAttribute('aria-pressed',String(!!axis||pickingAxis));
   buttons.axis.setAttribute('aria-label',axis||pickingAxis?'Zusatzachse abwählen':'Zusatzachse wählen (experimentell)');
-  buttons.tracer.hidden=buttons['axis-rate'].hidden=!axis;
+  buttons.tracer.hidden=rateControl.hidden=!axis;
   buttons.tracer.setAttribute('aria-pressed',String(!!tracer||pickingTrace));
-  buttons['axis-rate'].textContent=axisRate+'×';
-  buttons['axis-rate'].setAttribute('aria-label','Zusatzdrehung '+axisRate+' zu 1; antippen zum Ändern');
+  syncRateUI();
   document.querySelector('#axis-message').textContent=message??(pickingAxis?'Vorhandenen Farbpunkt antippen':pickingTrace?'Automatische Stiftspitze setzen':'');
 }
 function stopTrace(){tracer=null;pickingTrace=false;updateAxisUI();}
@@ -248,10 +250,37 @@ buttons.tracer.onclick=()=>{
   if(tracer||pickingTrace){stopTrace();return;}
   speed=0;pickingTrace=true;updateAxisUI();
 };
-buttons['axis-rate'].onclick=()=>{
-  step(performance.now());pointers.clear();
-  stopTrace();axisRate=axisRate%3+1;updateAxisUI();
-};
+function syncRateUI(){
+  rateSlider.value=String(axisRate);
+  rateSlider.setAttribute('aria-valuetext',axisRate.toFixed(2)+'×');
+  if(document.activeElement!==rateField)rateField.value=axisRate.toFixed(2);
+}
+function setAxisRate(value){
+  if(!Number.isFinite(value))return;
+  const rate=Math.round(Math.max(-20,Math.min(20,value))*100)/100;
+  if(rate!==axisRate){
+    // Complete the segment at the old rate, including any direct rim movement.
+    // Then re-anchor every active drawing contact at its current phase.
+    step(performance.now());
+    for(const p of pointers.values())if(p.axis)p.axis=retuneAxis(p.axis,angle,rate);
+    if(tracer?.axis)tracer.axis=retuneAxis(tracer.axis,angle,rate);
+    axisRate=rate;
+  }
+  syncRateUI();
+}
+rateSlider.addEventListener('input',()=>{
+  setAxisRate(rateSlider.valueAsNumber);
+  rateField.value=axisRate.toFixed(2);
+});
+function commitRateField(){
+  setAxisRate(rateField.valueAsNumber);
+  rateField.value=axisRate.toFixed(2);
+}
+rateField.addEventListener('change',commitRateField);
+rateField.addEventListener('blur',commitRateField);
+rateField.addEventListener('keydown',e=>{
+  if(e.key==='Enter'){e.preventDefault();rateField.blur();}
+});
 updateAxisUI();
 const sizePanel=document.querySelector('#sizes'),palette=document.querySelector('#palette'),colorPanel=document.querySelector('#color-picker');
 let customColorChanged=false;

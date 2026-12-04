@@ -70,7 +70,14 @@ svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.5;stroke
 #axis-tools{position:absolute;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));display:flex;align-items:center;gap:4px}
 #axis-tools button{width:44px;height:44px;flex-shrink:0;background:#222;border:1px solid #444}
 #axis-tools button[aria-pressed=true]{background:#55e6c1;color:#111;border-color:#55e6c1}
-#axis-rate{font:600 13px system-ui,sans-serif}
+#axis-rate-control{width:clamp(128px,38vw,204px);flex-shrink:0;padding:5px 8px 2px;background:#171717ed;border:1px solid #444;border-radius:12px}
+.axis-rate-header{display:flex;align-items:center;justify-content:space-between;gap:4px;color:#bbb;font:11px system-ui,sans-serif}
+.axis-rate-number{display:flex;align-items:center;gap:2px;color:#eee}
+#axis-rate-value{width:58px;min-width:0;padding:2px 3px;border:1px solid #555;border-radius:5px;background:#080808;color:#eee;font:600 12px system-ui,sans-serif;font-variant-numeric:tabular-nums;text-align:right;appearance:textfield;-moz-appearance:textfield}
+#axis-rate-value::-webkit-inner-spin-button,#axis-rate-value::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#axis-rate{display:block;width:100%;height:28px;margin:0;accent-color:#55e6c1;touch-action:pan-y;cursor:pointer}
+#axis-rate:focus-visible,#axis-rate-value:focus-visible{outline:2px solid #55e6c1;outline-offset:1px}
+@media(max-width:360px){.axis-rate-header label{font-size:10px}#axis-rate-control{padding-inline:5px}#axis-rate-value{width:51px}}
 #axis-message{position:absolute;top:calc(100% + 6px);right:0;max-width:min(240px,calc(100vw - 24px));width:max-content;padding:6px 9px;border-radius:8px;background:#171717ed;color:#ddd;font-size:12px;pointer-events:none}
 #axis-message:empty{display:none}
 @media(orientation:landscape) and (max-height:600px){#axis-tools{right:auto;left:max(64px,calc(env(safe-area-inset-left) + 64px))}#axis-message{right:auto;left:0}}

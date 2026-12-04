@@ -22,9 +22,17 @@ export function strokeSamples(from, to, a0, a1, radius, spacing = 0.002) {
 
 // A second rotating coordinate system, centred on a point fixed to the disc.
 // Each new contact starts with zero relative phase so it lands under the pen.
+// Anchor the accumulated secondary angle when the rate changes. This is
+// equivalent to integrating rate * d(main angle), without retroactive jumps.
+export function axisRotation(angle,axis){
+  return (axis.rotation??0)+axis.rate*(angle-axis.phase);
+}
+export function retuneAxis(axis,angle,rate){
+  return {...axis,rotation:axisRotation(angle,axis)%TAU,phase:angle,rate};
+}
 export function axisPoint(pos, angle, axis) {
   const q = toDisc(pos.x,pos.y,angle);
-  const local = toDisc(q.x-axis.x,q.y-axis.y,axis.rate*(angle-axis.phase));
+  const local = toDisc(q.x-axis.x,q.y-axis.y,axisRotation(angle,axis));
   return {x:axis.x+local.x,y:axis.y+local.y};
 }
 export function axisStrokeSamples(from,to,a0,a1,axis,spacing=.002) {

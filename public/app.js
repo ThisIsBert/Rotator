@@ -1,5 +1,5 @@
 import {setupColorPicker} from './color-picker.js';
-import {TAU, MAX_SPEED, advance, angleDelta, strokeSamples} from './physics.js';
+import {TAU, MAX_SPEED, advance, angleDelta, toDisc, strokeSamples, axisPoint, axisStrokeSamples} from './physics.js';
 import {WIDTHS, contactPressure, strokeWidth, nextHue, recentColors} from './brush.js';
 import {RotationBlur} from './rotation-blur.js';
 import {setupGallery} from './gallery.js';
@@ -15,6 +15,7 @@ const pointers=new Map(), history=[];
 let width=0,height=0,cx=0,cy=0,r=0,dpr=1;
 let angle=0,speed=0,lastTime=performance.now(),tool='pen',size=0;
 let dirty=false,saveTimer,db,restoring=true,installPrompt;
+let axis=null,pickingAxis=false,tracer=null,pickingTrace=false,axisRate=1;
 let color='#ffffff',rainbow=false,rainbowHue=0,pressureEnabled=true,recents=[];
 try {
   const prefs=JSON.parse(localStorage.getItem('rotator-brush')||'{}');
@@ -37,6 +38,41 @@ function resize(){
   cx=areaW/2;cy=areaH/2;r=Math.max(30,Math.min(areaW-24,areaH-24)/2-24);
 }
 function position(e){return {x:(e.clientX-cx)/r,y:(e.clientY-cy)/r};}
+// The art is a raster, so snap to the nearest visible ink pixel in a small
+// touch-friendly radius. The axis itself is a disc coordinate, not new ink.
+function findAxis(pos){
+  const q=toDisc(pos.x,pos.y,angle),half=ink.width/2;
+  const x=(q.x+1)*half,y=(q.y+1)*half;
+  const reach=Math.min(100,Math.max(3,Math.ceil(12*half/r)));
+  const x0=Math.max(0,Math.floor(x)-reach),y0=Math.max(0,Math.floor(y)-reach);
+  const x1=Math.min(ink.width,Math.ceil(x)+reach+1),y1=Math.min(ink.height,Math.ceil(y)+reach+1);
+  if(x1<=x0||y1<=y0)return null;
+  const w=x1-x0,h=y1-y0,data=brush.getImageData(x0,y0,w,h).data;
+  let best=null,dist=reach*reach;
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    if(data[(j*w+i)*4+3]<32)continue;
+    const px=x0+i+.5,py=y0+j+.5,d=(px-x)**2+(py-y)**2;
+    const nx=px/half-1,ny=py/half-1;
+    if(d<=dist&&nx*nx+ny*ny<1){best={x:nx,y:ny};dist=d;}
+  }
+  return best;
+}
+function updateAxisUI(message){
+  buttons.axis.setAttribute('aria-pressed',String(!!axis||pickingAxis));
+  buttons.axis.setAttribute('aria-label',axis||pickingAxis?'Zusatzachse abwählen':'Zusatzachse wählen (experimentell)');
+  buttons.tracer.hidden=buttons['axis-rate'].hidden=!axis;
+  buttons.tracer.setAttribute('aria-pressed',String(!!tracer||pickingTrace));
+  buttons['axis-rate'].textContent=axisRate+'×';
+  buttons['axis-rate'].setAttribute('aria-label','Zusatzdrehung '+axisRate+' zu 1; antippen zum Ändern');
+  document.querySelector('#axis-message').textContent=message??(pickingAxis?'Vorhandenen Farbpunkt antippen':pickingTrace?'Automatische Stiftspitze setzen':'');
+}
+function stopTrace(){tracer=null;pickingTrace=false;updateAxisUI();}
+function resetAxis(){axis=null;pickingAxis=false;stopTrace();}
+function makeContact(kind,pos,type,pressure,contactTool=tool){
+  return {kind,type,pos,previous:pos,angle,tool:contactTool,size,pressure,previousPressure:pressure,
+    pressureEnabled,color,rainbow,hue:rainbowHue,time:performance.now(),
+    axis:kind==='draw'&&axis?{...axis,rate:axisRate,phase:angle}:null};
+}
 function snapshot(){
   history.push(brush.getImageData(0,0,ink.width,ink.height));
   if(history.length>6)history.shift();
@@ -55,7 +91,9 @@ function save(){
 }
 function drawContact(p){
   if(p.kind!=='draw')return;
-  const points=strokeSamples(p.previous,p.pos,p.angle,angle,Math.max(Math.hypot(p.previous.x,p.previous.y),Math.hypot(p.pos.x,p.pos.y)),.004);
+  const points=p.axis
+    ?axisStrokeSamples(p.previous,p.pos,p.angle,angle,p.axis,.004)
+    :strokeSamples(p.previous,p.pos,p.angle,angle,Math.max(Math.hypot(p.previous.x,p.previous.y),Math.hypot(p.pos.x,p.pos.y)),.004);
   brush.save();
   brush.translate(ink.width/2,ink.height/2);brush.scale(ink.width/2,ink.height/2);
   brush.beginPath();brush.arc(0,0,1,0,TAU);brush.clip();
@@ -93,8 +131,9 @@ function step(now){
   const next=advance(angle,speed,dt,held?4.5:undefined);
   angle=next.angle;speed=Math.abs(next.speed)<.003?0:next.speed;
   for(const p of pointers.values())drawContact(p);
-  // Bound numerical growth only when there are no active drawing coordinates.
-  if(!pointers.size)angle%=TAU;
+  if(tracer&&tracer.angle!==angle)drawContact(tracer);
+  // Do not wrap while a manual or automatic contact is tracing a curve.
+  if(!pointers.size&&!tracer)angle%=TAU;
 }
 canvas.addEventListener('pointerdown',e=>{
   closePanels();
@@ -103,12 +142,26 @@ canvas.addEventListener('pointerdown',e=>{
   if(distance>1+50/r)return;
   if(e.pointerType==='touch' && distance<1 && [...pointers.values()].some(p=>p.type==='pen'))return;
   if(e.pointerType==='pen')for(const [id,p] of pointers)if(p.kind==='draw' && p.type==='touch')pointers.delete(id);
-  e.preventDefault();step(performance.now());canvas.setPointerCapture(e.pointerId);
+  e.preventDefault();step(performance.now());
   const kind=distance>1?'spin':'draw';
+  if(kind==='draw'&&pickingAxis){
+    const hit=findAxis(pos);
+    if(hit){axis=hit;pickingAxis=false;speed=0;updateAxisUI();}
+    else updateAxisUI('Kein Farbpunkt getroffen – erneut antippen');
+    return;
+  }
+  if(kind==='draw'&&pickingTrace&&axis){
+    pickingTrace=false;
+    snapshot();
+    tracer=makeContact('draw',pos,'mouse',.5);
+    drawContact(tracer);updateAxisUI();return;
+  }
+  if(kind==='draw'&&tracer)stopTrace();
+  canvas.setPointerCapture(e.pointerId);
   if(kind==='spin' && [...pointers.values()].some(p=>p.kind==='spin'))return;
   if(kind==='draw' && ![...pointers.values()].some(p=>p.kind==='draw'))snapshot();
   const pressure=contactPressure(e.pressure);
-  const p={kind,type:e.pointerType,pos,previous:pos,angle,tool:(e.button===5 || e.buttons===32)?'eraser':tool,size,pressure,previousPressure:pressure,pressureEnabled,color,rainbow,hue:rainbowHue,time:performance.now()};
+  const p=makeContact(kind,pos,e.pointerType,pressure,(e.button===5 || e.buttons===32)?'eraser':tool);
   pointers.set(e.pointerId,p);drawContact(p);
 });
 canvas.addEventListener('pointermove',e=>{
@@ -163,10 +216,43 @@ function render(now){
   ctx.drawImage(blurred.canvas,-r,-r,r*2,r*2);
   ctx.restore();
   ctx.beginPath();ctx.arc(0,0,1.5,0,TAU);ctx.fillStyle='#555';ctx.fill();
+  // Draw the guides in screen space, never into the artwork or exported PNG.
+  if(axis){
+    const a=toDisc(axis.x,axis.y,-angle);
+    ctx.save();ctx.translate(a.x*r,a.y*r);
+    ctx.strokeStyle='#000';ctx.lineWidth=4;
+    const mark=()=>{ctx.beginPath();ctx.arc(0,0,7,0,TAU);ctx.moveTo(-11,0);ctx.lineTo(-4,0);ctx.moveTo(4,0);ctx.lineTo(11,0);ctx.moveTo(0,-11);ctx.lineTo(0,-4);ctx.moveTo(0,4);ctx.lineTo(0,11);ctx.stroke();};
+    mark();ctx.strokeStyle='#55e6c1';ctx.lineWidth=1.5;mark();ctx.restore();
+    if(tracer){
+      const q=axisPoint(tracer.pos,angle,tracer.axis),tip=toDisc(q.x,q.y,-angle);
+      if(Math.hypot(q.x,q.y)<=1){
+        ctx.beginPath();ctx.arc(tip.x*r,tip.y*r,5,0,TAU);
+        ctx.strokeStyle='#000';ctx.lineWidth=3;ctx.stroke();
+        ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.stroke();
+      }
+    }
+  }
   ctx.restore();requestAnimationFrame(render);
 }
 function select(value){tool=value;buttons.pen.setAttribute('aria-pressed',value==='pen');buttons.eraser.setAttribute('aria-pressed',value==='eraser');}
-buttons.pen.onclick=()=>select('pen');buttons.eraser.onclick=()=>select('eraser');
+buttons.pen.onclick=()=>{stopTrace();select('pen');};
+buttons.eraser.onclick=()=>{stopTrace();select('eraser');};
+buttons.axis.onclick=()=>{
+  step(performance.now());pointers.clear();closePanels();
+  if(axis||pickingAxis){resetAxis();return;}
+  speed=0;pickingAxis=true;updateAxisUI();
+};
+buttons.tracer.onclick=()=>{
+  step(performance.now());pointers.clear();closePanels();
+  if(!axis)return;
+  if(tracer||pickingTrace){stopTrace();return;}
+  speed=0;pickingTrace=true;updateAxisUI();
+};
+buttons['axis-rate'].onclick=()=>{
+  step(performance.now());pointers.clear();
+  stopTrace();axisRate=axisRate%3+1;updateAxisUI();
+};
+updateAxisUI();
 const sizePanel=document.querySelector('#sizes'),palette=document.querySelector('#palette'),colorPanel=document.querySelector('#color-picker');
 let customColorChanged=false;
 function rememberCustomColor(){
@@ -217,20 +303,25 @@ const picker=setupColorPicker(color,value=>{
 });
 buttons.rainbow.onclick=()=>{rainbow=!rainbow;select('pen');updateBrushUI();closePanels();};
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('nav'))closePanels();});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closePanels();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closePanels();if(pickingAxis||pickingTrace||tracer||axis)resetAxis();}});
 updateBrushUI();
 buttons.stop.onclick=()=>{step(performance.now());speed=0;};
 buttons.undo.onclick=()=>{
-  if(!history.length)return;pointers.clear();brush.putImageData(history.pop(),0,0);buttons.undo.disabled=!history.length;changed();
+  if(!history.length)return;pointers.clear();stopTrace();brush.putImageData(history.pop(),0,0);
+  if(axis){
+    const half=ink.width/2,x=Math.floor((axis.x+1)*half),y=Math.floor((axis.y+1)*half);
+    if(brush.getImageData(x,y,1,1).data[3]<32)resetAxis();
+  }
+  buttons.undo.disabled=!history.length;changed();
 };
-buttons.clear.onclick=()=>{pointers.clear();snapshot();brush.clearRect(0,0,ink.width,ink.height);changed();};
+buttons.clear.onclick=()=>{pointers.clear();resetAxis();snapshot();brush.clearRect(0,0,ink.width,ink.height);changed();};
 window.addEventListener('keydown',e=>{
   if(document.querySelector('dialog[open]')||e.target.closest('input,#color-field'))return;
   if(e.code==='Space'){e.preventDefault();buttons.stop.click();}
   if((e.ctrlKey||e.metaKey) && e.key==='z'){e.preventDefault();buttons.undo.click();}
 });
 window.addEventListener('resize',resize);
-document.addEventListener('visibilitychange',()=>{pointers.clear();lastTime=performance.now();if(document.hidden){rememberCustomColor();save();}});
+document.addEventListener('visibilitychange',()=>{pointers.clear();lastTime=performance.now();if(document.hidden){stopTrace();rememberCustomColor();save();}});
 window.addEventListener('pagehide',()=>{rememberCustomColor();save();});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;buttons.install.hidden=false;});
 buttons.install.onclick=async()=>{if(!installPrompt)return;await installPrompt.prompt();installPrompt=null;buttons.install.hidden=true;};
@@ -255,8 +346,8 @@ try{
   request.onblocked=()=>{restoring=false;};
 }catch{restoring=false;}
 setupGallery({getDB:()=>db,isReady:()=>!restoring,ink,
-  pause:()=>{step(performance.now());pointers.clear();speed=0;closePanels();},
-  open:bitmap=>{snapshot();brush.clearRect(0,0,ink.width,ink.height);brush.drawImage(bitmap,0,0);angle=0;changed();save();}
+  pause:()=>{step(performance.now());pointers.clear();speed=0;stopTrace();closePanels();},
+  open:bitmap=>{resetAxis();snapshot();brush.clearRect(0,0,ink.width,ink.height);brush.drawImage(bitmap,0,0);angle=0;changed();save();}
 });
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(console.warn);
 resize();requestAnimationFrame(render);

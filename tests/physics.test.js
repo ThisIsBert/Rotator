@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {advance,angleDelta,toDisc,strokeSamples,TAU,MAX_SPEED} from '../public/physics.js';
+import {advance,angleDelta,toDisc,strokeSamples,axisPoint,axisStrokeSamples,TAU,MAX_SPEED} from '../public/physics.js';
 test('inertia is frame-rate independent',()=>{
   const one=advance(0,40,1);let many={angle:0,speed:40};
   for(let i=0;i<120;i++)many=advance(many.angle,many.speed,1/120);
@@ -22,4 +22,30 @@ test('radial motion makes a continuous spiral at maximum speed',()=>{
   const points=strokeSamples({x:.8,y:0},{x:.1,y:0},0,MAX_SPEED*.05,.8);
   for(let i=1;i<points.length;i++)assert.ok(Math.hypot(points[i].x-points[i-1].x,points[i].y-points[i-1].y)<.0021);
   assert.ok(Math.abs(Math.hypot(points.at(-1).x,points.at(-1).y)-.1)<1e-10);
+});
+
+test('secondary axis starts at the real contact and stays centred on the selected ink',()=>{
+  const axis={x:.25,y:-.2,rate:2,phase:1.3},pos={x:.7,y:.1};
+  const normal=toDisc(pos.x,pos.y,axis.phase),actual=axisPoint(pos,axis.phase,axis);
+  assert.ok(Math.hypot(actual.x-normal.x,actual.y-normal.y)<1e-12);
+  for(const a of [0,.5,2,7]){
+    const movingPivot=toDisc(axis.x,axis.y,-a);
+    const p=axisPoint(movingPivot,a,axis);
+    assert.ok(Math.hypot(p.x-axis.x,p.y-axis.y)<1e-12);
+  }
+});
+test('secondary rotation produces a noncircular closed curve for a stationary pen',()=>{
+  const axis={x:.25,y:0,rate:1,phase:0},pos={x:.6,y:0};
+  const samples=axisStrokeSamples(pos,pos,0,TAU,axis);
+  const radii=samples.map(p=>Math.hypot(p.x-axis.x,p.y-axis.y));
+  assert.ok(Math.max(...radii)-Math.min(...radii)>.49);
+  assert.ok(Math.hypot(samples[0].x-samples.at(-1).x,samples[0].y-samples.at(-1).y)<1e-12);
+});
+test('secondary axis samples remain continuous at maximum speed and all ratios, in both directions',()=>{
+  const from={x:.8,y:.05},to={x:-.1,y:.3};
+  for(const rate of [1,2,3])for(const direction of [-1,1]){
+    const axis={x:.5,y:.1,rate,phase:0};
+    const samples=axisStrokeSamples(from,to,.2,.2+direction*MAX_SPEED*.05,axis);
+    for(let i=1;i<samples.length;i++)assert.ok(Math.hypot(samples[i].x-samples[i-1].x,samples[i].y-samples[i-1].y)<=.00200001);
+  }
 });

@@ -19,3 +19,22 @@ export function strokeSamples(from, to, a0, a1, radius, spacing = 0.002) {
     return toDisc(from.x+(to.x-from.x)*t,from.y+(to.y-from.y)*t,a0+(a1-a0)*t);
   });
 }
+
+// A second rotating coordinate system, centred on a point fixed to the disc.
+// Each new contact starts with zero relative phase so it lands under the pen.
+export function axisPoint(pos, angle, axis) {
+  const q = toDisc(pos.x,pos.y,angle);
+  const local = toDisc(q.x-axis.x,q.y-axis.y,axis.rate*(angle-axis.phase));
+  return {x:axis.x+local.x,y:axis.y+local.y};
+}
+export function axisStrokeSamples(from,to,a0,a1,axis,spacing=.002) {
+  const radius=Math.max(Math.hypot(from.x,from.y),Math.hypot(to.x,to.y));
+  // Upper bound on the path length: pointer travel plus both rotations.
+  const distance=Math.hypot(to.x-from.x,to.y-from.y)+Math.abs(a1-a0)*
+    (radius+Math.abs(axis.rate)*(radius+Math.hypot(axis.x,axis.y)));
+  const count=Math.max(1,Math.ceil(distance/spacing));
+  return Array.from({length:count+1},(_,i)=>{
+    const t=i/count;
+    return axisPoint({x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t},a0+(a1-a0)*t,axis);
+  });
+}

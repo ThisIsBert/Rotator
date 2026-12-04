@@ -18,6 +18,14 @@ Minimalistische Zeichenscheibe für Android-Smartphones und Tablets. Farbige Spu
 
 Nach dem ersten vollständigen Laden funktioniert die App offline. Die Zeichnung wird lokal in IndexedDB gespeichert, nicht hochgeladen. Browserdaten löschen entfernt sie. Rückgängig-Historie und Drehgeschwindigkeit gelten nur für die laufende Sitzung.
 
+## Experimentelle Zusatzachse
+
+- Mit dem Achsensymbol oben rechts (im Querformat neben der Galerie) die Scheibe anhalten und einen bereits gezeichneten Farbpunkt antippen. Die Auswahl rastet auf den nächstgelegenen sichtbaren Bildpixel ein; auch Punkte auf Linien sind möglich. Das mintfarbene Fadenkreuz folgt dem Punkt auf der Scheibe. Erneutes Tippen auf das Achsensymbol beendet den Modus.
+- Solange die Achse aktiv ist, beziehen sich Stift, Radierer und Regenbogen auf ein zusätzlich um diesen Punkt rotierendes Koordinatensystem. Die relative Drehung beginnt bei jedem neuen Kontakt bei null, sodass der erste Strich unter der Stiftspitze liegt.
+- Das Spur-Symbol erscheint erst bei gewählter Achse. Antippen, dann auf der Zeichenscheibe eine virtuelle Stiftspitze platzieren. Die Spitze zeichnet bei Bewegung der Hauptscheibe selbstständig weiter, mit der beim Setzen gewählten Farbe, Strichstärke und Zeichenart. Erneutes Antippen des Spur-Symbols oder manuelles Zeichnen beendet die automatische Spur; Stopp hält sie nur an. Der helle Ring zeigt die tatsächliche, transformierte Stiftposition.
+- Mit 1×/2×/3× zwischen einer, zwei oder drei zusätzlichen Umdrehungen pro Hauptumdrehung wechseln. Ein Wechsel beendet eine laufende automatische Spur; die Achse bleibt ausgewählt. Die überlagerten Drehungen ergeben spirographartige Kurven, die am äußeren Scheibenrand abgeschnitten werden.
+- Die automatische Spur ist als ein Rückgängig-Schritt gespeichert. Rückgängig beendet die Spur und entfernt die Achse, falls der ausgewählte Pixel nicht mehr vorhanden ist. Löschen und Öffnen eines Galeriebildes setzen den Modus zurück; Achse und Stiftspitze werden nicht dauerhaft gespeichert. Die Hilfsmarkierungen erscheinen weder im PNG noch in der Galerie.
+
 ## Lokale Galerie
 
 Das Bildsymbol oben links öffnet die aktuelle Zeichnung als Detailansicht über der Galerie. Das X der Detailansicht führt zum Raster mit drei Spalten zurück. Ein Vorschaubild öffnet die schwebende Detailansicht; die umliegenden Galeriebilder bleiben sichtbar. Die aktuelle Zeichnung bietet Speichern, Runterladen und deaktiviertes Löschen; gespeicherte Bilder bieten Öffnen, Runterladen und Löschen. Öffnen ist rückgängig machbar. Downloads sind PNGs mit schwarzem Hintergrund.

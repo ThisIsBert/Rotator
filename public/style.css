@@ -65,3 +65,12 @@ svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.5;stroke
 .recents{border-top:1px solid #333;padding-top:8px;margin-top:8px}
 .color-options{display:flex;justify-content:center;gap:8px;border-top:1px solid #333;margin-top:8px;padding-top:8px}
 #custom-color{background:#202020;color:#eee}
+
+/* Keep the experiment separate from the established, compact toolbar. */
+#axis-tools{position:absolute;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));display:flex;align-items:center;gap:4px}
+#axis-tools button{width:44px;height:44px;flex-shrink:0;background:#222;border:1px solid #444}
+#axis-tools button[aria-pressed=true]{background:#55e6c1;color:#111;border-color:#55e6c1}
+#axis-rate{font:600 13px system-ui,sans-serif}
+#axis-message{position:absolute;top:calc(100% + 6px);right:0;max-width:min(240px,calc(100vw - 24px));width:max-content;padding:6px 9px;border-radius:8px;background:#171717ed;color:#ddd;font-size:12px;pointer-events:none}
+#axis-message:empty{display:none}
+@media(orientation:landscape) and (max-height:600px){#axis-tools{right:auto;left:max(64px,calc(env(safe-area-inset-left) + 64px))}#axis-message{right:auto;left:0}}

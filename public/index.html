@@ -14,6 +14,12 @@
 <body>
   <main aria-label="Rotierende Zeichenscheibe">
     <canvas id="disc" aria-label="Innen zeichnen, am äußeren Ring mit dem Finger drehen">Dein Browser benötigt Canvas-Unterstützung.</canvas>
+    <aside id="axis-tools" aria-label="Experimentelle Zusatzachse">
+      <button id="axis" aria-label="Zusatzachse wählen (experimentell)" aria-pressed="false" title="Zusatzachse wählen / abwählen"><svg viewBox="0 0 24 24"><circle cx="10" cy="12" r="8"/><circle cx="15" cy="8" r="3"/><path d="M7 12h6m-3-3v6"/></svg></button>
+      <button id="tracer" aria-label="Automatische Stiftspitze setzen oder beenden" aria-pressed="false" title="Automatische Stiftspitze setzen / beenden" hidden><svg viewBox="0 0 24 24"><path d="M3 19c4-8 9-11 13-7s-2 9-6 5 0-11 9-12"/><circle cx="19" cy="5" r="2" fill="currentColor"/></svg></button>
+      <button id="axis-rate" aria-label="Drehverhältnis ändern" title="Zusätzliche Umdrehungen pro Hauptumdrehung" hidden>1×</button>
+      <span id="axis-message" role="status" aria-live="polite"></span>
+    </aside>
     <nav aria-label="Zeichenwerkzeuge">
       <button id="pen" aria-label="Stift" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="m15 4 5 5M4 20l2-7L16 3a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L11 18zM6 13l5 5"/></svg></button>
       <button id="eraser" aria-label="Radierer" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m14 3 7 7a2 2 0 0 1 0 3l-7 7H8l-5-5a2 2 0 0 1 0-3l8-9a2 2 0 0 1 3 0ZM7 8l9 9M8 20h13"/></svg></button>

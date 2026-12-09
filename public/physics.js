@@ -53,3 +53,28 @@ export function cameraSampleTime(previous, now, fps) {
   const count=Math.max(0,Math.floor((now-previous)*fps/1000+1e-9));
   return previous+count*1000/fps;
 }
+
+// Keep the entire flywheel (including its 19px rim) clear of camera controls.
+// Preserve the original geometry whenever there is already enough space.
+export function discLayout(width,height,controls=null){
+  const landscape=width>height&&height<=600;
+  const areaW=width-(landscape?90:0),areaH=height-(landscape?0:100);
+  let cx=areaW/2,cy=areaH/2;
+  let r=Math.max(30,Math.min(areaW-24,areaH-24)/2-24);
+  if(!controls)return {cx,cy,r};
+  const rim=19, gap=8, margin=12;
+  if(landscape){
+    const left=controls.right+gap,right=areaW-margin;
+    if(cx-r-rim<left){
+      r=Math.max(1,Math.min(r,(right-left)/2-rim));
+      cx=Math.max(left+r+rim,Math.min(cx,right-r-rim));
+    }
+  }else{
+    const top=controls.bottom+gap,bottom=areaH-margin;
+    if(cy-r-rim<top){
+      r=Math.max(1,Math.min(r,(bottom-top)/2-rim));
+      cy=Math.max(top+r+rim,Math.min(cy,bottom-r-rim));
+    }
+  }
+  return {cx,cy,r};
+}

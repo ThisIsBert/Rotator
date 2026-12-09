@@ -1,5 +1,5 @@
 import {setupColorPicker} from './color-picker.js';
-import {TAU, MAX_SPEED, advance, angleDelta, toDisc, strokeSamples, axisPoint, axisStrokeSamples, retuneAxis, cameraSampleTime} from './physics.js';
+import {TAU, MAX_SPEED, advance, angleDelta, toDisc, strokeSamples, axisPoint, axisStrokeSamples, retuneAxis, cameraSampleTime, discLayout} from './physics.js';
 import {WIDTHS, contactPressure, strokeWidth, nextHue, recentColors} from './brush.js';
 import {RotationBlur} from './rotation-blur.js';
 import {setupGallery} from './gallery.js';
@@ -43,9 +43,12 @@ function resize(){
   pointers.clear();cameraFrame=true;
   width=innerWidth;height=innerHeight;dpr=Math.min(devicePixelRatio||1,2);
   canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
-  const landscape=width>height && height<=600;
-  const areaW=width-(landscape?90:0),areaH=height-(landscape?0:100);
-  cx=areaW/2;cy=areaH/2;r=Math.max(30,Math.min(areaW-24,areaH-24)/2-24);
+  layoutDisc();
+}
+function layoutDisc(){
+  const controls=cameraOn?document.querySelector('#camera-tools').getBoundingClientRect():null;
+  ({cx,cy,r}=discLayout(width,height,controls));
+  cameraFrame=true;
 }
 function position(e){return {x:(e.clientX-cx)/r,y:(e.clientY-cy)/r};}
 // The art is a raster, so snap to the nearest visible ink pixel in a small
@@ -291,6 +294,7 @@ buttons.camera.onclick=()=>{
   buttons.camera.setAttribute('aria-pressed',String(cameraOn));
   buttons.camera.setAttribute('aria-expanded',String(cameraOn));
   cameraPanel.hidden=!cameraOn;
+  pointers.clear();layoutDisc();
   resetCamera();syncCameraSpeed();
 };
 buttons['camera-blur'].onclick=()=>{

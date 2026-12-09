@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {advance,angleDelta,toDisc,strokeSamples,axisPoint,axisStrokeSamples,axisRotation,retuneAxis,TAU,MAX_SPEED,cameraSampleTime} from '../public/physics.js';
+import {advance,angleDelta,toDisc,strokeSamples,axisPoint,axisStrokeSamples,axisRotation,retuneAxis,TAU,MAX_SPEED,cameraSampleTime,discLayout} from '../public/physics.js';
 test('inertia is frame-rate independent',()=>{
   const one=advance(0,40,1);let many={angle:0,speed:40};
   for(let i=0;i<120;i++)many=advance(many.angle,many.speed,1/120);
@@ -95,4 +95,25 @@ test('150 rpm and 30 fps freeze twelve equally spaced marks in either direction'
       assert.ok(Math.abs(Math.sin(a*6))<1e-9);
     }
   }
+});
+
+test('camera controls preserve disc size on tall phones and reserve the top when needed',()=>{
+  const base=discLayout(384,740);
+  const tall=discLayout(384,740,{bottom:144,right:320});
+  assert.equal(tall.r,base.r);
+  assert.ok(tall.cy-tall.r-19>=152);
+  const small=discLayout(360,480,{bottom:144,right:308});
+  assert.ok(small.cy-small.r-19>=152);
+  assert.ok(small.cy+small.r+19<=480-100-12);
+});
+test('camera controls leave the rim clear in landscape',()=>{
+  for(const [w,h] of [[823,384],[640,360],[480,320]]){
+    const d=discLayout(w,h,{right:200,bottom:200});
+    assert.ok(d.cx-d.r-19>=208);
+    assert.ok(d.cx+d.r+19<=w-90-12);
+  }
+});
+test('camera controls do not move a disc that already fits',()=>{
+  const a=discLayout(390,900),b=discLayout(390,900,{bottom:142,right:316});
+  assert.equal(a.cx,b.cx);assert.equal(a.cy,b.cy);assert.equal(a.r,b.r);
 });

@@ -1,5 +1,5 @@
 import {setupColorPicker} from './color-picker.js';
-import {TAU, MAX_SPEED, advance, angleDelta, toDisc, strokeSamples, axisPoint, axisStrokeSamples, retuneAxis} from './physics.js';
+import {TAU, MAX_SPEED, advance, angleDelta, toDisc, strokeSamples, axisPoint, axisStrokeSamples, retuneAxis, cameraSampleTime} from './physics.js';
 import {WIDTHS, contactPressure, strokeWidth, nextHue, recentColors} from './brush.js';
 import {RotationBlur} from './rotation-blur.js';
 import {setupGallery} from './gallery.js';
@@ -15,6 +15,13 @@ const pointers=new Map(), history=[];
 let width=0,height=0,cx=0,cy=0,r=0,dpr=1;
 let angle=0,speed=0,lastTime=performance.now(),tool='pen',size=0;
 let dirty=false,saveTimer,db,restoring=true,installPrompt;
+let cameraOn=false,cameraFPS=30,cameraBlur=false;
+let cameraTime=lastTime,cameraAngle=angle,cameraSpeed=speed,cameraFrame=true;
+const cameraPanel=document.querySelector('#camera-panel');
+const fpsSlider=document.querySelector('#camera-fps');
+const fpsField=document.querySelector('#camera-fps-value');
+const rpmSlider=document.querySelector('#camera-rpm');
+const rpmField=document.querySelector('#camera-rpm-value');
 let axis=null,pickingAxis=false,tracer=null,pickingTrace=false,axisRate=1;
 const rateControl=document.querySelector('#axis-rate-control');
 const rateSlider=document.querySelector('#axis-rate');
@@ -33,7 +40,7 @@ function savePreferences(){
 
 function resize(){
   // Cancel contacts when orientation changes; keep the full-resolution drawing.
-  pointers.clear();
+  pointers.clear();cameraFrame=true;
   width=innerWidth;height=innerHeight;dpr=Math.min(devicePixelRatio||1,2);
   canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
   const landscape=width>height && height<=600;
@@ -128,9 +135,21 @@ function drawContact(p){
   changed();
 }
 function step(now){
-  const dt=Math.min(Math.max((now-lastTime)/1000,0),.05);lastTime=now;
+  now=Math.max(now,lastTime);
+  const dt=Math.min((now-lastTime)/1000,.05);lastTime=now;
   const held=[...pointers.values()].some(p=>p.kind==='spin');
-  const next=advance(angle,speed,dt,held?4.5:undefined);
+  // In camera mode the motor holds its speed between gestures.
+  const drag=held?4.5:cameraOn?0:undefined;
+  if(cameraOn){
+    const sample=cameraSampleTime(cameraTime,now,cameraFPS);
+    if(sample>cameraTime){
+      const offset=Math.max(0,Math.min(dt,(sample-now)/1000+dt));
+      const captured=advance(angle,speed,offset,drag);
+      cameraAngle=captured.angle;cameraSpeed=captured.speed;
+      cameraTime=sample;cameraFrame=true;
+    }
+  }
+  const next=advance(angle,speed,dt,drag);
   angle=next.angle;speed=Math.abs(next.speed)<.003?0:next.speed;
   for(const p of pointers.values())drawContact(p);
   if(tracer&&tracer.angle!==angle)drawContact(tracer);
@@ -202,31 +221,39 @@ canvas.addEventListener('wheel',e=>{
 
 function render(now){
   step(now);
+  if(cameraOn){
+    syncCameraSpeed();
+    if(speed===0){cameraAngle=angle;cameraSpeed=0;cameraFrame=true;}
+    if(!cameraFrame){requestAnimationFrame(render);return;}
+    cameraFrame=false;
+  }
+  const viewAngle=cameraOn?cameraAngle:angle;
+  const viewSpeed=cameraOn?cameraSpeed:speed;
   ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#080808';ctx.fillRect(0,0,width,height);
   ctx.save();ctx.translate(cx,cy);
   // A generous, subtly grooved flywheel rim doubles as the touch target.
   ctx.beginPath();ctx.arc(0,0,r+19,0,TAU);ctx.fillStyle='#171717';ctx.fill();
   ctx.beginPath();ctx.arc(0,0,r+19,0,TAU);ctx.strokeStyle='#303030';ctx.lineWidth=1;ctx.stroke();
-  ctx.save();ctx.rotate(angle);
+  ctx.save();ctx.rotate(viewAngle);
   for(let i=0;i<96;i++){
     const a=i*TAU/96;ctx.beginPath();ctx.moveTo(Math.cos(a)*(r+9),Math.sin(a)*(r+9));ctx.lineTo(Math.cos(a)*(r+13),Math.sin(a)*(r+13));ctx.strokeStyle=i%8===0?'#555':'#303030';ctx.stroke();
   }
   ctx.restore();
   ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.fillStyle='#000';ctx.fill();ctx.save();ctx.clip();
-  const blurred=rotationBlur.frame(ink,speed,r*dpr,inkRevision);
-  ctx.rotate(angle+blurred.offset);
+  const blurred=cameraOn&&!cameraBlur?{canvas:ink,offset:0}:rotationBlur.frame(ink,viewSpeed,r*dpr,inkRevision);
+  ctx.rotate(viewAngle+blurred.offset);
   ctx.drawImage(blurred.canvas,-r,-r,r*2,r*2);
   ctx.restore();
   ctx.beginPath();ctx.arc(0,0,1.5,0,TAU);ctx.fillStyle='#555';ctx.fill();
   // Draw the guides in screen space, never into the artwork or exported PNG.
   if(axis){
-    const a=toDisc(axis.x,axis.y,-angle);
+    const a=toDisc(axis.x,axis.y,-viewAngle);
     ctx.save();ctx.translate(a.x*r,a.y*r);
     ctx.strokeStyle='#000';ctx.lineWidth=4;
     const mark=()=>{ctx.beginPath();ctx.arc(0,0,7,0,TAU);ctx.moveTo(-11,0);ctx.lineTo(-4,0);ctx.moveTo(4,0);ctx.lineTo(11,0);ctx.moveTo(0,-11);ctx.lineTo(0,-4);ctx.moveTo(0,4);ctx.lineTo(0,11);ctx.stroke();};
     mark();ctx.strokeStyle='#55e6c1';ctx.lineWidth=1.5;mark();ctx.restore();
     if(tracer){
-      const q=axisPoint(tracer.pos,angle,tracer.axis),tip=toDisc(q.x,q.y,-angle);
+      const q=axisPoint(tracer.pos,viewAngle,tracer.axis),tip=toDisc(q.x,q.y,-viewAngle);
       if(Math.hypot(q.x,q.y)<=1){
         ctx.beginPath();ctx.arc(tip.x*r,tip.y*r,5,0,TAU);
         ctx.strokeStyle='#000';ctx.lineWidth=3;ctx.stroke();
@@ -235,6 +262,51 @@ function render(now){
     }
   }
   ctx.restore();requestAnimationFrame(render);
+}
+function resetCamera(){
+  cameraTime=lastTime;cameraAngle=angle;cameraSpeed=speed;cameraFrame=true;
+}
+function syncCameraSpeed(){
+  const rpm=Math.round(speed*60/TAU);
+  if(rpmSlider.valueAsNumber!==rpm)rpmSlider.value=String(rpm);
+  if(document.activeElement!==rpmField&&rpmField.valueAsNumber!==rpm)rpmField.value=String(rpm);
+}
+function setCameraFPS(value){
+  if(!Number.isFinite(value))return;
+  step(performance.now());
+  cameraFPS=Math.round(Math.max(1,Math.min(60,value))*10)/10;
+  fpsSlider.value=fpsField.value=String(cameraFPS);
+  resetCamera();
+}
+function setCameraRPM(value){
+  if(!Number.isFinite(value))return;
+  step(performance.now());
+  speed=Math.round(Math.max(-480,Math.min(480,value)))*TAU/60;
+  rpmSlider.value=rpmField.value=String(Math.round(speed*60/TAU));
+  resetCamera();
+}
+buttons.camera.onclick=()=>{
+  step(performance.now());closePanels();
+  cameraOn=!cameraOn;
+  buttons.camera.setAttribute('aria-pressed',String(cameraOn));
+  buttons.camera.setAttribute('aria-expanded',String(cameraOn));
+  cameraPanel.hidden=!cameraOn;
+  resetCamera();syncCameraSpeed();
+};
+buttons['camera-blur'].onclick=()=>{
+  cameraBlur=!cameraBlur;
+  buttons['camera-blur'].setAttribute('aria-pressed',String(cameraBlur));
+  cameraFrame=true;
+};
+fpsSlider.addEventListener('input',()=>setCameraFPS(fpsSlider.valueAsNumber));
+rpmSlider.addEventListener('input',()=>setCameraRPM(rpmSlider.valueAsNumber));
+for(const [field,setter,sync] of [
+  [fpsField,setCameraFPS,()=>{fpsField.value=String(cameraFPS);}],
+  [rpmField,setCameraRPM,()=>{rpmField.value=String(Math.round(speed*60/TAU));}]
+]){
+  field.addEventListener('change',()=>{setter(field.valueAsNumber);sync();});
+  field.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();field.blur();}});
+  field.addEventListener('blur',sync);
 }
 function select(value){tool=value;buttons.pen.setAttribute('aria-pressed',value==='pen');buttons.eraser.setAttribute('aria-pressed',value==='eraser');}
 buttons.pen.onclick=()=>{stopTrace();select('pen');};
@@ -350,7 +422,7 @@ window.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey) && e.key==='z'){e.preventDefault();buttons.undo.click();}
 });
 window.addEventListener('resize',resize);
-document.addEventListener('visibilitychange',()=>{pointers.clear();lastTime=performance.now();if(document.hidden){stopTrace();rememberCustomColor();save();}});
+document.addEventListener('visibilitychange',()=>{pointers.clear();lastTime=performance.now();resetCamera();if(document.hidden){stopTrace();rememberCustomColor();save();}});
 window.addEventListener('pagehide',()=>{rememberCustomColor();save();});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;buttons.install.hidden=false;});
 buttons.install.onclick=async()=>{if(!installPrompt)return;await installPrompt.prompt();installPrompt=null;buttons.install.hidden=true;};

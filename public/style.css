@@ -81,3 +81,15 @@ svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.5;stroke
 #axis-message{position:absolute;top:calc(100% + 6px);right:0;max-width:min(240px,calc(100vw - 24px));width:max-content;padding:6px 9px;border-radius:8px;background:#171717ed;color:#ddd;font-size:12px;pointer-events:none}
 #axis-message:empty{display:none}
 @media(orientation:landscape) and (max-height:600px){#axis-tools{right:auto;left:max(64px,calc(env(safe-area-inset-left) + 64px))}#axis-message{right:auto;left:0}}
+
+/* Virtual camera: separate from the drawing and axis toolbars. */
+#camera-tools{position:absolute;top:calc(max(12px,env(safe-area-inset-top)) + 50px);left:max(12px,env(safe-area-inset-left));display:flex;align-items:flex-start;gap:6px;z-index:1}
+#camera-tools>button{width:44px;height:44px;flex-shrink:0;background:#222;border:1px solid #444}
+#camera-tools button[aria-pressed=true]{background:#55e6c1;color:#111;border-color:#55e6c1}
+#camera-panel{width:138px;padding:7px 9px 5px;background:#171717ed;border:1px solid #444;border-radius:12px}
+.camera-row{display:flex;align-items:center;justify-content:space-between;gap:5px;font:11px system-ui,sans-serif;color:#bbb}
+.camera-row input{width:58px;min-width:0;padding:2px 3px;border:1px solid #555;border-radius:5px;background:#080808;color:#eee;font:600 12px system-ui,sans-serif;text-align:right;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
+.camera-row input::-webkit-inner-spin-button,.camera-row input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#camera-panel input[type=range]{display:block;width:100%;height:27px;margin:0;accent-color:#55e6c1;touch-action:pan-y;cursor:pointer}
+#camera-panel input:focus-visible{outline:2px solid #55e6c1;outline-offset:1px}
+#camera-blur{width:36px;height:32px;margin-left:auto;border:1px solid #444;border-radius:9px}

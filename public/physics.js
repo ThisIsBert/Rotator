@@ -46,3 +46,10 @@ export function axisStrokeSamples(from,to,a0,a1,axis,spacing=.002) {
     return axisPoint({x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t},a0+(a1-a0)*t,axis);
   });
 }
+
+// Latest exposure on a fixed virtual camera clock, without accumulating
+// display-frame jitter. The browser may skip exposures, never shift the clock.
+export function cameraSampleTime(previous, now, fps) {
+  const count=Math.max(0,Math.floor((now-previous)*fps/1000+1e-9));
+  return previous+count*1000/fps;
+}

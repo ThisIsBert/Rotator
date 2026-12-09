@@ -14,6 +14,16 @@
 <body>
   <main aria-label="Rotierende Zeichenscheibe">
     <canvas id="disc" aria-label="Innen zeichnen, am äußeren Ring mit dem Finger drehen">Dein Browser benötigt Canvas-Unterstützung.</canvas>
+    <aside id="camera-tools" aria-label="Virtuelle Kamera">
+      <button id="camera" aria-label="Stroboskopmodus" aria-pressed="false" aria-expanded="false" aria-controls="camera-panel" title="Stroboskopmodus"><svg viewBox="0 0 24 24"><path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <div id="camera-panel" hidden>
+        <div class="camera-row"><label for="camera-fps">FPS</label><input id="camera-fps-value" type="number" min="1" max="60" step="0.1" value="30" inputmode="decimal" aria-label="Bildrate exakt eingeben"></div>
+        <input id="camera-fps" type="range" min="1" max="60" step="0.1" value="30" aria-label="Virtuelle Bildrate">
+        <div class="camera-row"><label for="camera-rpm">U/min</label><input id="camera-rpm-value" type="number" min="-480" max="480" step="1" value="0" inputmode="decimal" aria-label="Drehzahl exakt eingeben"></div>
+        <input id="camera-rpm" type="range" min="-480" max="480" step="1" value="0" aria-label="Drehzahl">
+        <button id="camera-blur" aria-label="Bewegungsunschärfe" title="Bewegungsunschärfe" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 8h7M2 12h5M2 16h7"/><circle cx="16" cy="12" r="5"/></svg></button>
+      </div>
+    </aside>
     <aside id="axis-tools" aria-label="Experimentelle Zusatzachse">
       <button id="axis" aria-label="Zusatzachse wählen (experimentell)" aria-pressed="false" title="Zusatzachse wählen / abwählen"><svg viewBox="0 0 24 24"><circle cx="10" cy="12" r="8"/><circle cx="15" cy="8" r="3"/><path d="M7 12h6m-3-3v6"/></svg></button>
       <button id="tracer" aria-label="Automatische Stiftspitze setzen oder beenden" aria-pressed="false" title="Automatische Stiftspitze setzen / beenden" hidden><svg viewBox="0 0 24 24"><path d="M3 19c4-8 9-11 13-7s-2 9-6 5 0-11 9-12"/><circle cx="19" cy="5" r="2" fill="currentColor"/></svg></button>

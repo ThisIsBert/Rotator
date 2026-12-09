@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {advance,angleDelta,toDisc,strokeSamples,axisPoint,axisStrokeSamples,axisRotation,retuneAxis,TAU,MAX_SPEED} from '../public/physics.js';
+import {advance,angleDelta,toDisc,strokeSamples,axisPoint,axisStrokeSamples,axisRotation,retuneAxis,TAU,MAX_SPEED,cameraSampleTime} from '../public/physics.js';
 test('inertia is frame-rate independent',()=>{
   const one=advance(0,40,1);let many={angle:0,speed:40};
   for(let i=0;i<120;i++)many=advance(many.angle,many.speed,1/120);
@@ -73,5 +73,26 @@ test('zero additional rotation on a fresh contact matches the original drawing m
   for(const a of [-4,0,2.3,15]){
     const p=axisPoint(pos,a,axis),q=toDisc(pos.x,pos.y,a);
     assert.ok(Math.hypot(p.x-q.x,p.y-q.y)<1e-12);
+  }
+});
+
+test('camera clock skips missed frames without drifting',()=>{
+  let t=0;
+  for(const now of [11,34,41,71,99,110,205,1001]){
+    t=cameraSampleTime(t,now,30);
+    assert.ok(Math.abs(t-Math.floor(now*30/1000)*1000/30)<1e-9);
+  }
+  assert.equal(cameraSampleTime(0,999,1),0);
+  assert.equal(cameraSampleTime(0,1000,1),1000);
+});
+test('150 rpm and 30 fps freeze twelve equally spaced marks in either direction',()=>{
+  for(const direction of [-1,1]){
+    const speed=direction*150*TAU/60;
+    let sample=0;
+    for(let i=1;i<=180;i++){
+      sample=cameraSampleTime(sample,i*1000/60,30);
+      const a=advance(0,speed,sample/1000,0).angle;
+      assert.ok(Math.abs(Math.sin(a*6))<1e-9);
+    }
   }
 });

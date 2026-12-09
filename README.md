@@ -56,3 +56,7 @@ Bei Änderungen an gecachten App-Dateien die Version in `public/sw.js` erhöhen.
 ## Prüfung
 
 Automatische Tests prüfen Reibung unabhängig von der Bildrate, Winkelsprünge am Kreisübergang, die inverse Rotation und kontinuierliche Kreis-/Spiralspuren bei hoher Drehzahl. Browserprüfungen ergänzen die Tests. Die Haptik, Stiftdruck und gerätespezifische Handballenerkennung sollten zusätzlich auf echter Android-Hardware beurteilt werden.
+
+## Virtuelle Kamera
+
+Das Kamerasymbol aktiviert den Stroboskopmodus: 1–60 FPS (0,1 FPS Schritte), −480 bis +480 U/min und optional die normale Bewegungsunschärfe (standardmäßig aus). Beide Werte lassen sich per Regler oder Zahlenfeld setzen. Die Scheibe hält im Kameramodus zwischen Gesten ihre Drehzahl; beim Ausschalten gilt wieder die normale Trägheit. Der Stopp-Knopf hält wie gewohnt an. Die virtuelle Kamera tastet feste Zeitpunkte ab, unabhängig vom Display; bei niedriger Bildschirm-Bildrate können Aufnahmen übersprungen werden. Gezeichnet wird weiterhin kontinuierlich auf die physisch rotierende Scheibe. Beispiel: 12 gleichmäßig verteilte Punkte, 30 FPS und 150 U/min ergeben ein scheinbar stehendes Muster.

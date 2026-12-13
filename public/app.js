@@ -1,5 +1,5 @@
 import {setupColorPicker} from './color-picker.js';
-import {TAU, MAX_SPEED, advance, angleDelta, toDisc, strokeSamples, axisPoint, axisStrokeSamples, retuneAxis, cameraSampleTime, discLayout, spiroStart, spiroGeometry, spiroStrokeSamples} from './physics.js';
+import {TAU, MAX_SPEED, advance, angleDelta, toDisc, strokeSamples, axisPoint, axisStrokeSamples, retuneAxis, cameraSampleTime, discLayout, spiroStart, spiroGeometry, spiroStrokeSamples, spiroFreeze, spiroMoveGear} from './physics.js';
 import {WIDTHS, contactPressure, strokeWidth, nextHue, recentColors} from './brush.js';
 import {RotationBlur} from './rotation-blur.js';
 import {setupGallery} from './gallery.js';
@@ -23,7 +23,8 @@ const fpsField=document.querySelector('#camera-fps-value');
 const rpmSlider=document.querySelector('#camera-rpm');
 const rpmField=document.querySelector('#camera-rpm-value');
 let axis=null,pickingAxis=false,tracer=null,pickingTrace=false,axisRate=1;
-let spiroMode=false,spiroRatio=3.5,spiroViewAngle=0;
+const SPIRO_RING=.48;
+let spiroMode=false,spiroViewAngle=0,spiroGear=null;
 const rateControl=document.querySelector('#axis-rate-control');
 const rateSlider=document.querySelector('#axis-rate');
 const rateField=document.querySelector('#axis-rate-value');
@@ -57,20 +58,21 @@ function updateAxisUI(){
   buttons.axis.setAttribute('aria-label',axis||pickingAxis?'Zusatzachse abwählen':'Zusatzachse wählen');
   buttons.spiro.setAttribute('aria-pressed',String(spiroMode));
   buttons.tracer.hidden=!axis;
-  rateControl.hidden=!axis&&!spiroMode;
+  rateControl.hidden=!axis;
   buttons.tracer.setAttribute('aria-pressed',String(!!tracer||pickingTrace));
-  const min=spiroMode?2: -20;
-  rateSlider.min=rateField.min=String(min);
-  rateSlider.setAttribute('aria-label',spiroMode?'Verhältnis Außenring zu Rollkreis':'Zusätzliche Umdrehungen pro Hauptumdrehung');
-  rateField.setAttribute('aria-label',spiroMode?'Größenverhältnis exakt eingeben':'Drehverhältnis exakt eingeben');
+  buttons['spiro-side'].hidden=!spiroMode;
+  buttons['spiro-side'].setAttribute('aria-pressed',String(!!spiroGear?.outside));
   syncRateUI();
 }
 function stopTrace(){
-  if(spiroMode&&tracer)speed=0;
+  if(spiroMode){
+    if(spiroGear)spiroGear=spiroFreeze(spiroGear,angle);
+    speed=0;
+  }
   tracer=null;pickingTrace=false;cameraFrame=true;updateAxisUI();
 }
 function resetAxis(){
-  if(spiroMode){angle=spiroViewAngle;speed=0;spiroMode=false;resetCamera();}
+  if(spiroMode){angle=spiroViewAngle;speed=0;spiroMode=false;spiroGear=null;resetCamera();}
   axis=null;pickingAxis=false;stopTrace();
 }
 function makeContact(kind,pos,type,pressure,contactTool=tool){
@@ -152,7 +154,7 @@ function step(now){
   for(const p of pointers.values())drawContact(p);
   if(tracer&&tracer.angle!==angle)drawContact(tracer);
   // Do not wrap while a manual or automatic contact is tracing a curve.
-  if(!pointers.size&&!tracer)angle%=TAU;
+  if(!pointers.size&&!tracer&&!spiroMode)angle%=TAU;
 }
 canvas.addEventListener('pointerdown',e=>{
   closePanels();
@@ -167,11 +169,17 @@ canvas.addEventListener('pointerdown',e=>{
     axis=toDisc(pos.x,pos.y,angle);pickingAxis=false;speed=0;cameraFrame=true;updateAxisUI();
     return;
   }
-  if(kind==='draw'&&spiroMode){
-    stopTrace();snapshot();
-    tracer=makeContact('draw',pos,'mouse',.5);
-    tracer.spiro=spiroStart(toDisc(pos.x,pos.y,spiroViewAngle),angle,spiroRatio,-spiroViewAngle);
-    drawContact(tracer);speed=TAU/4;resetCamera();updateAxisUI();return;
+  if(spiroMode&&kind==='draw'){
+    if(pointers.size)return;
+    const q=toDisc(pos.x,pos.y,spiroViewAngle);
+    const {center}=spiroGeometry(angle,spiroGear);
+    const hitCenter=Math.hypot(q.x-center.x,q.y-center.y)<=Math.max(10/r,.018);
+    stopTrace();resetCamera();
+    const before={...spiroGear};
+    const p={kind:hitCenter?'spiro-gear':'spiro-pen',pos,start:pos,before,moved:false,type:e.pointerType};
+    pointers.set(e.pointerId,p);canvas.setPointerCapture(e.pointerId);
+    if(!hitCenter)setSpiroPen(pos);
+    cameraFrame=true;return;
   }
   if(kind==='draw'&&pickingTrace&&axis){
     pickingTrace=false;
@@ -191,6 +199,16 @@ canvas.addEventListener('pointermove',e=>{
   const p=pointers.get(e.pointerId);if(!p)return;
   e.preventDefault();
   const now=performance.now(),pos=position(e);
+  if(p.kind==='spiro-gear'||p.kind==='spiro-pen'){
+    if(Math.hypot(pos.x-p.start.x,pos.y-p.start.y)*r>4)p.moved=true;
+    if(p.kind==='spiro-gear'){
+      if(p.moved){
+        spiroGear=spiroMoveGear(p.before,angle,toDisc(pos.x,pos.y,spiroViewAngle));
+        updateAxisUI();
+      }
+    }else setSpiroPen(pos);
+    p.pos=pos;cameraFrame=true;return;
+  }
   // Interpolate position and rotation together; drawing a radial jump after
   // advancing the old position would leave stair steps in fast spirals.
   if(p.kind==='draw'){
@@ -211,7 +229,21 @@ canvas.addEventListener('pointermove',e=>{
 });
 function release(e){
   if(!pointers.has(e.pointerId))return;
-  step(performance.now());pointers.delete(e.pointerId);save();
+  const p=pointers.get(e.pointerId);
+  step(performance.now());pointers.delete(e.pointerId);
+  if(p.kind==='spiro-gear'||p.kind==='spiro-pen'){
+    if(e.type==='pointerup'){
+      if(p.kind==='spiro-pen')setSpiroPen(position(e));
+      if(p.kind==='spiro-pen'||!p.moved){
+        if(p.kind==='spiro-gear')setSpiroPen(position(e));
+        startSpiroTrace();
+      }
+    }else{
+      spiroGear=p.before;updateAxisUI();
+    }
+    cameraFrame=true;
+  }
+  save();
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,release);
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
@@ -265,15 +297,22 @@ function render(now){
     }
   }
   if(spiroMode){
-    const gear=tracer?.spiro??spiroStart(toDisc(1-1/spiroRatio,0,spiroViewAngle),motorAngle,spiroRatio,-spiroViewAngle);
-    const {center,tip}=spiroGeometry(motorAngle,gear);
+    const gear=tracer?.spiro??spiroGear;
+    const {center,tip,radius,ring}=spiroGeometry(motorAngle,gear);
     const c=toDisc(center.x,center.y,-viewAngle),p=toDisc(tip.x,tip.y,-viewAngle);
-    ctx.save();ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.clip();
-    ctx.beginPath();ctx.arc(c.x*r,c.y*r,r/spiroRatio,0,TAU);
+    ctx.save();
+    // The ring is smaller than the paper so both rolling sides have room.
+    ctx.beginPath();ctx.arc(0,0,r*ring,0,TAU);
+    ctx.strokeStyle='#55e6c180';ctx.lineWidth=1.2;ctx.stroke();
+    ctx.beginPath();ctx.arc(c.x*r,c.y*r,r*radius,0,TAU);
     ctx.fillStyle='#55e6c112';ctx.fill();ctx.strokeStyle='#55e6c1';ctx.lineWidth=1.5;ctx.stroke();
     ctx.beginPath();ctx.moveTo(c.x*r,c.y*r);ctx.lineTo(p.x*r,p.y*r);
     ctx.strokeStyle='#55e6c199';ctx.stroke();
-    ctx.beginPath();ctx.arc(p.x*r,p.y*r,4,0,TAU);ctx.strokeStyle='#fff';ctx.stroke();
+    // A crosshair is the draggable gear-center handle; the white dot is the pen.
+    ctx.beginPath();ctx.arc(c.x*r,c.y*r,7,0,TAU);ctx.fillStyle='#102520';ctx.fill();
+    ctx.strokeStyle='#55e6c1';ctx.lineWidth=1.2;ctx.stroke();
+    ctx.beginPath();ctx.moveTo(c.x*r-4,c.y*r);ctx.lineTo(c.x*r+4,c.y*r);ctx.moveTo(c.x*r,c.y*r-4);ctx.lineTo(c.x*r,c.y*r+4);ctx.stroke();
+    ctx.beginPath();ctx.arc(p.x*r,p.y*r,4,0,TAU);ctx.fillStyle='#fff';ctx.fill();
     ctx.restore();
   }
   ctx.restore();requestAnimationFrame(render);
@@ -337,6 +376,23 @@ buttons.spiro.onclick=()=>{
   step(performance.now());pointers.clear();closePanels();
   if(spiroMode){resetAxis();return;}
   resetAxis();speed=0;spiroViewAngle=angle;spiroMode=true;
+  spiroGear={phase:angle,ratio:3,direction:-spiroViewAngle,ring:SPIRO_RING,outside:false,dx:.1*Math.cos(spiroViewAngle),dy:-.1*Math.sin(spiroViewAngle)};
+  resetCamera();updateAxisUI();
+};
+function setSpiroPen(pos){
+  const {direction}=spiroGeometry(angle,spiroGear);
+  spiroGear=spiroStart(toDisc(pos.x,pos.y,spiroViewAngle),angle,spiroGear.ratio,direction,spiroGear.ring,spiroGear.outside);
+}
+function startSpiroTrace(){
+  snapshot();
+  tracer=makeContact('draw',{x:0,y:0},'mouse',.5);
+  tracer.spiro={...spiroGear};
+  drawContact(tracer);speed=TAU/4;resetCamera();updateAxisUI();
+}
+buttons['spiro-side'].onclick=()=>{
+  if(!spiroMode)return;
+  step(performance.now());pointers.clear();stopTrace();
+  spiroGear={...spiroGear,outside:!spiroGear.outside};
   resetCamera();updateAxisUI();
 };
 buttons.tracer.onclick=()=>{
@@ -346,18 +402,13 @@ buttons.tracer.onclick=()=>{
   speed=0;pickingTrace=true;updateAxisUI();
 };
 function syncRateUI(){
-  const rate=spiroMode?spiroRatio:axisRate;
+  const rate=axisRate;
   rateSlider.value=String(rate);
   rateSlider.setAttribute('aria-valuetext',rate.toFixed(2)+'×');
   if(document.activeElement!==rateField)rateField.value=rate.toFixed(2);
 }
 function setAxisRate(value){
   if(!Number.isFinite(value))return;
-  if(spiroMode){
-    const ratio=Math.round(Math.max(2,Math.min(20,value))*100)/100;
-    if(ratio!==spiroRatio){step(performance.now());stopTrace();speed=0;spiroRatio=ratio;resetCamera();}
-    syncRateUI();return;
-  }
   const rate=Math.round(Math.max(-20,Math.min(20,value))*100)/100;
   if(rate!==axisRate){
     // Complete the segment at the old rate, including any direct rim movement.
@@ -371,11 +422,11 @@ function setAxisRate(value){
 }
 rateSlider.addEventListener('input',()=>{
   setAxisRate(rateSlider.valueAsNumber);
-  rateField.value=(spiroMode?spiroRatio:axisRate).toFixed(2);
+  rateField.value=axisRate.toFixed(2);
 });
 function commitRateField(){
   setAxisRate(rateField.valueAsNumber);
-  rateField.value=(spiroMode?spiroRatio:axisRate).toFixed(2);
+  rateField.value=axisRate.toFixed(2);
 }
 rateField.addEventListener('change',commitRateField);
 rateField.addEventListener('blur',commitRateField);

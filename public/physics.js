@@ -78,3 +78,30 @@ export function discLayout(width,height,controls=null){
   }
   return {cx,cy,r};
 }
+
+
+// A classic hypotrochoid: a circle of radius 1/ratio rolls without slipping
+// inside the fixed unit ring. The pen can be at any point in the small circle.
+export function spiroStart(point,phase,ratio,initialDirection=0){
+  const radius=1/ratio,orbit=1-radius;
+  let direction=initialDirection;
+  let center=toDisc(orbit,0,-direction);
+  if(Math.hypot(point.x-center.x,point.y-center.y)>radius){
+    direction=Math.atan2(point.y,point.x);
+    center=toDisc(orbit,0,-direction);
+  }
+  const dx=point.x-center.x,dy=point.y-center.y;
+  const scale=Math.min(1,radius/(Math.hypot(dx,dy)||1));
+  return {phase,ratio,direction,dx:dx*scale,dy:dy*scale};
+}
+export function spiroGeometry(angle,gear){
+  const t=angle-gear.phase;
+  const center=toDisc(1-1/gear.ratio,0,-(gear.direction+t));
+  const local=toDisc(gear.dx,gear.dy,(gear.ratio-1)*t);
+  return {center,tip:{x:center.x+local.x,y:center.y+local.y}};
+}
+export function spiroStrokeSamples(a0,a1,gear,spacing=.002){
+  const bound=1-1/gear.ratio+Math.hypot(gear.dx,gear.dy)*(gear.ratio-1);
+  const count=Math.max(1,Math.ceil(Math.abs(a1-a0)*bound/spacing));
+  return Array.from({length:count+1},(_,i)=>spiroGeometry(a0+(a1-a0)*i/count,gear).tip);
+}

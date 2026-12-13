@@ -1,5 +1,5 @@
 import {setupColorPicker} from './color-picker.js';
-import {TAU, MAX_SPEED, advance, angleDelta, toDisc, strokeSamples, axisPoint, axisStrokeSamples, retuneAxis, cameraSampleTime, discLayout} from './physics.js';
+import {TAU, MAX_SPEED, advance, angleDelta, toDisc, strokeSamples, axisPoint, axisStrokeSamples, retuneAxis, cameraSampleTime, discLayout, spiroStart, spiroGeometry, spiroStrokeSamples} from './physics.js';
 import {WIDTHS, contactPressure, strokeWidth, nextHue, recentColors} from './brush.js';
 import {RotationBlur} from './rotation-blur.js';
 import {setupGallery} from './gallery.js';
@@ -23,6 +23,7 @@ const fpsField=document.querySelector('#camera-fps-value');
 const rpmSlider=document.querySelector('#camera-rpm');
 const rpmField=document.querySelector('#camera-rpm-value');
 let axis=null,pickingAxis=false,tracer=null,pickingTrace=false,axisRate=1;
+let spiroMode=false,spiroRatio=3.5,spiroViewAngle=0;
 const rateControl=document.querySelector('#axis-rate-control');
 const rateSlider=document.querySelector('#axis-rate');
 const rateField=document.querySelector('#axis-rate-value');
@@ -51,35 +52,27 @@ function layoutDisc(){
   cameraFrame=true;
 }
 function position(e){return {x:(e.clientX-cx)/r,y:(e.clientY-cy)/r};}
-// The art is a raster, so snap to the nearest visible ink pixel in a small
-// touch-friendly radius. The axis itself is a disc coordinate, not new ink.
-function findAxis(pos){
-  const q=toDisc(pos.x,pos.y,angle),half=ink.width/2;
-  const x=(q.x+1)*half,y=(q.y+1)*half;
-  const reach=Math.min(100,Math.max(3,Math.ceil(12*half/r)));
-  const x0=Math.max(0,Math.floor(x)-reach),y0=Math.max(0,Math.floor(y)-reach);
-  const x1=Math.min(ink.width,Math.ceil(x)+reach+1),y1=Math.min(ink.height,Math.ceil(y)+reach+1);
-  if(x1<=x0||y1<=y0)return null;
-  const w=x1-x0,h=y1-y0,data=brush.getImageData(x0,y0,w,h).data;
-  let best=null,dist=reach*reach;
-  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-    if(data[(j*w+i)*4+3]<32)continue;
-    const px=x0+i+.5,py=y0+j+.5,d=(px-x)**2+(py-y)**2;
-    const nx=px/half-1,ny=py/half-1;
-    if(d<=dist&&nx*nx+ny*ny<1){best={x:nx,y:ny};dist=d;}
-  }
-  return best;
-}
-function updateAxisUI(message){
+function updateAxisUI(){
   buttons.axis.setAttribute('aria-pressed',String(!!axis||pickingAxis));
-  buttons.axis.setAttribute('aria-label',axis||pickingAxis?'Zusatzachse abwählen':'Zusatzachse wählen (experimentell)');
-  buttons.tracer.hidden=rateControl.hidden=!axis;
+  buttons.axis.setAttribute('aria-label',axis||pickingAxis?'Zusatzachse abwählen':'Zusatzachse wählen');
+  buttons.spiro.setAttribute('aria-pressed',String(spiroMode));
+  buttons.tracer.hidden=!axis;
+  rateControl.hidden=!axis&&!spiroMode;
   buttons.tracer.setAttribute('aria-pressed',String(!!tracer||pickingTrace));
+  const min=spiroMode?2: -20;
+  rateSlider.min=rateField.min=String(min);
+  rateSlider.setAttribute('aria-label',spiroMode?'Verhältnis Außenring zu Rollkreis':'Zusätzliche Umdrehungen pro Hauptumdrehung');
+  rateField.setAttribute('aria-label',spiroMode?'Größenverhältnis exakt eingeben':'Drehverhältnis exakt eingeben');
   syncRateUI();
-  document.querySelector('#axis-message').textContent=message??(pickingAxis?'Vorhandenen Farbpunkt antippen':pickingTrace?'Automatische Stiftspitze setzen':'');
 }
-function stopTrace(){tracer=null;pickingTrace=false;updateAxisUI();}
-function resetAxis(){axis=null;pickingAxis=false;stopTrace();}
+function stopTrace(){
+  if(spiroMode&&tracer)speed=0;
+  tracer=null;pickingTrace=false;cameraFrame=true;updateAxisUI();
+}
+function resetAxis(){
+  if(spiroMode){angle=spiroViewAngle;speed=0;spiroMode=false;resetCamera();}
+  axis=null;pickingAxis=false;stopTrace();
+}
 function makeContact(kind,pos,type,pressure,contactTool=tool){
   return {kind,type,pos,previous:pos,angle,tool:contactTool,size,pressure,previousPressure:pressure,
     pressureEnabled,color,rainbow,hue:rainbowHue,time:performance.now(),
@@ -103,7 +96,9 @@ function save(){
 }
 function drawContact(p){
   if(p.kind!=='draw')return;
-  const points=p.axis
+  const points=p.spiro
+    ?spiroStrokeSamples(p.angle,angle,p.spiro,.004)
+    :p.axis
     ?axisStrokeSamples(p.previous,p.pos,p.angle,angle,p.axis,.004)
     :strokeSamples(p.previous,p.pos,p.angle,angle,Math.max(Math.hypot(p.previous.x,p.previous.y),Math.hypot(p.pos.x,p.pos.y)),.004);
   brush.save();
@@ -142,7 +137,7 @@ function step(now){
   const dt=Math.min((now-lastTime)/1000,.05);lastTime=now;
   const held=[...pointers.values()].some(p=>p.kind==='spin');
   // In camera mode the motor holds its speed between gestures.
-  const drag=held?4.5:cameraOn?0:undefined;
+  const drag=held?4.5:cameraOn||spiroMode?0:undefined;
   if(cameraOn){
     const sample=cameraSampleTime(cameraTime,now,cameraFPS);
     if(sample>cameraTime){
@@ -169,10 +164,14 @@ canvas.addEventListener('pointerdown',e=>{
   e.preventDefault();step(performance.now());
   const kind=distance>1?'spin':'draw';
   if(kind==='draw'&&pickingAxis){
-    const hit=findAxis(pos);
-    if(hit){axis=hit;pickingAxis=false;speed=0;updateAxisUI();}
-    else updateAxisUI('Kein Farbpunkt getroffen – erneut antippen');
+    axis=toDisc(pos.x,pos.y,angle);pickingAxis=false;speed=0;cameraFrame=true;updateAxisUI();
     return;
+  }
+  if(kind==='draw'&&spiroMode){
+    stopTrace();snapshot();
+    tracer=makeContact('draw',pos,'mouse',.5);
+    tracer.spiro=spiroStart(toDisc(pos.x,pos.y,spiroViewAngle),angle,spiroRatio,-spiroViewAngle);
+    drawContact(tracer);speed=TAU/4;resetCamera();updateAxisUI();return;
   }
   if(kind==='draw'&&pickingTrace&&axis){
     pickingTrace=false;
@@ -230,14 +229,15 @@ function render(now){
     if(!cameraFrame){requestAnimationFrame(render);return;}
     cameraFrame=false;
   }
-  const viewAngle=cameraOn?cameraAngle:angle;
-  const viewSpeed=cameraOn?cameraSpeed:speed;
+  const motorAngle=cameraOn?cameraAngle:angle;
+  const viewAngle=spiroMode?spiroViewAngle:motorAngle;
+  const viewSpeed=spiroMode?0:cameraOn?cameraSpeed:speed;
   ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#080808';ctx.fillRect(0,0,width,height);
   ctx.save();ctx.translate(cx,cy);
   // A generous, subtly grooved flywheel rim doubles as the touch target.
   ctx.beginPath();ctx.arc(0,0,r+19,0,TAU);ctx.fillStyle='#171717';ctx.fill();
   ctx.beginPath();ctx.arc(0,0,r+19,0,TAU);ctx.strokeStyle='#303030';ctx.lineWidth=1;ctx.stroke();
-  ctx.save();ctx.rotate(viewAngle);
+  ctx.save();ctx.rotate(motorAngle);
   for(let i=0;i<96;i++){
     const a=i*TAU/96;ctx.beginPath();ctx.moveTo(Math.cos(a)*(r+9),Math.sin(a)*(r+9));ctx.lineTo(Math.cos(a)*(r+13),Math.sin(a)*(r+13));ctx.strokeStyle=i%8===0?'#555':'#303030';ctx.stroke();
   }
@@ -263,6 +263,18 @@ function render(now){
         ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.stroke();
       }
     }
+  }
+  if(spiroMode){
+    const gear=tracer?.spiro??spiroStart(toDisc(1-1/spiroRatio,0,spiroViewAngle),motorAngle,spiroRatio,-spiroViewAngle);
+    const {center,tip}=spiroGeometry(motorAngle,gear);
+    const c=toDisc(center.x,center.y,-viewAngle),p=toDisc(tip.x,tip.y,-viewAngle);
+    ctx.save();ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.clip();
+    ctx.beginPath();ctx.arc(c.x*r,c.y*r,r/spiroRatio,0,TAU);
+    ctx.fillStyle='#55e6c112';ctx.fill();ctx.strokeStyle='#55e6c1';ctx.lineWidth=1.5;ctx.stroke();
+    ctx.beginPath();ctx.moveTo(c.x*r,c.y*r);ctx.lineTo(p.x*r,p.y*r);
+    ctx.strokeStyle='#55e6c199';ctx.stroke();
+    ctx.beginPath();ctx.arc(p.x*r,p.y*r,4,0,TAU);ctx.strokeStyle='#fff';ctx.stroke();
+    ctx.restore();
   }
   ctx.restore();requestAnimationFrame(render);
 }
@@ -318,7 +330,14 @@ buttons.eraser.onclick=()=>{stopTrace();select('eraser');};
 buttons.axis.onclick=()=>{
   step(performance.now());pointers.clear();closePanels();
   if(axis||pickingAxis){resetAxis();return;}
+  if(spiroMode)resetAxis();
   speed=0;pickingAxis=true;updateAxisUI();
+};
+buttons.spiro.onclick=()=>{
+  step(performance.now());pointers.clear();closePanels();
+  if(spiroMode){resetAxis();return;}
+  resetAxis();speed=0;spiroViewAngle=angle;spiroMode=true;
+  resetCamera();updateAxisUI();
 };
 buttons.tracer.onclick=()=>{
   step(performance.now());pointers.clear();closePanels();
@@ -327,12 +346,18 @@ buttons.tracer.onclick=()=>{
   speed=0;pickingTrace=true;updateAxisUI();
 };
 function syncRateUI(){
-  rateSlider.value=String(axisRate);
-  rateSlider.setAttribute('aria-valuetext',axisRate.toFixed(2)+'×');
-  if(document.activeElement!==rateField)rateField.value=axisRate.toFixed(2);
+  const rate=spiroMode?spiroRatio:axisRate;
+  rateSlider.value=String(rate);
+  rateSlider.setAttribute('aria-valuetext',rate.toFixed(2)+'×');
+  if(document.activeElement!==rateField)rateField.value=rate.toFixed(2);
 }
 function setAxisRate(value){
   if(!Number.isFinite(value))return;
+  if(spiroMode){
+    const ratio=Math.round(Math.max(2,Math.min(20,value))*100)/100;
+    if(ratio!==spiroRatio){step(performance.now());stopTrace();speed=0;spiroRatio=ratio;resetCamera();}
+    syncRateUI();return;
+  }
   const rate=Math.round(Math.max(-20,Math.min(20,value))*100)/100;
   if(rate!==axisRate){
     // Complete the segment at the old rate, including any direct rim movement.
@@ -346,11 +371,11 @@ function setAxisRate(value){
 }
 rateSlider.addEventListener('input',()=>{
   setAxisRate(rateSlider.valueAsNumber);
-  rateField.value=axisRate.toFixed(2);
+  rateField.value=(spiroMode?spiroRatio:axisRate).toFixed(2);
 });
 function commitRateField(){
   setAxisRate(rateField.valueAsNumber);
-  rateField.value=axisRate.toFixed(2);
+  rateField.value=(spiroMode?spiroRatio:axisRate).toFixed(2);
 }
 rateField.addEventListener('change',commitRateField);
 rateField.addEventListener('blur',commitRateField);
@@ -408,15 +433,11 @@ const picker=setupColorPicker(color,value=>{
 });
 buttons.rainbow.onclick=()=>{rainbow=!rainbow;select('pen');updateBrushUI();closePanels();};
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('nav'))closePanels();});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){closePanels();if(pickingAxis||pickingTrace||tracer||axis)resetAxis();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closePanels();if(pickingAxis||pickingTrace||tracer||axis||spiroMode)resetAxis();}});
 updateBrushUI();
 buttons.stop.onclick=()=>{step(performance.now());speed=0;};
 buttons.undo.onclick=()=>{
   if(!history.length)return;pointers.clear();stopTrace();brush.putImageData(history.pop(),0,0);
-  if(axis){
-    const half=ink.width/2,x=Math.floor((axis.x+1)*half),y=Math.floor((axis.y+1)*half);
-    if(brush.getImageData(x,y,1,1).data[3]<32)resetAxis();
-  }
   buttons.undo.disabled=!history.length;changed();
 };
 buttons.clear.onclick=()=>{pointers.clear();resetAxis();snapshot();brush.clearRect(0,0,ink.width,ink.height);changed();};

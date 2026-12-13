@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {advance,angleDelta,toDisc,strokeSamples,axisPoint,axisStrokeSamples,axisRotation,retuneAxis,TAU,MAX_SPEED,cameraSampleTime,discLayout} from '../public/physics.js';
+import {advance,angleDelta,toDisc,strokeSamples,axisPoint,axisStrokeSamples,axisRotation,retuneAxis,TAU,MAX_SPEED,cameraSampleTime,discLayout,spiroStart,spiroGeometry,spiroStrokeSamples} from '../public/physics.js';
 test('inertia is frame-rate independent',()=>{
   const one=advance(0,40,1);let many={angle:0,speed:40};
   for(let i=0;i<120;i++)many=advance(many.angle,many.speed,1/120);
@@ -24,7 +24,7 @@ test('radial motion makes a continuous spiral at maximum speed',()=>{
   assert.ok(Math.abs(Math.hypot(points.at(-1).x,points.at(-1).y)-.1)<1e-10);
 });
 
-test('secondary axis starts at the real contact and stays centred on the selected ink',()=>{
+test('secondary axis starts at the real contact and stays centred on the selected disc coordinate',()=>{
   const axis={x:.25,y:-.2,rate:2,phase:1.3},pos={x:.7,y:.1};
   const normal=toDisc(pos.x,pos.y,axis.phase),actual=axisPoint(pos,axis.phase,axis);
   assert.ok(Math.hypot(actual.x-normal.x,actual.y-normal.y)<1e-12);
@@ -116,4 +116,41 @@ test('camera controls leave the rim clear in landscape',()=>{
 test('camera controls do not move a disc that already fits',()=>{
   const a=discLayout(390,900),b=discLayout(390,900,{bottom:142,right:316});
   assert.equal(a.cx,b.cx);assert.equal(a.cy,b.cy);assert.equal(a.r,b.r);
+});
+
+
+test('a freely positioned secondary axis needs no ink and starts at the contact',()=>{
+  const pos={x:.38,y:.25},angle=1.7,axis={...toDisc(.17,-.63,angle),rate:3,phase:angle};
+  const q=axisPoint(pos,angle,axis),expected=toDisc(pos.x,pos.y,angle);
+  assert.ok(Math.hypot(q.x-expected.x,q.y-expected.y)<1e-12);
+});
+test('spirograph starts at the selected pen point and the gear stays tangent to the ring',()=>{
+  for(const ratio of [2,3.5,7,20]){
+    const radius=1/ratio,point={x:1-radius*.7,y:radius*.2};
+    const gear=spiroStart(point,1.3,ratio);
+    const start=spiroGeometry(1.3,gear).tip;
+    assert.ok(Math.hypot(start.x-point.x,start.y-point.y)<1e-12);
+    for(const angle of [-12,0,1.3,3,17]){
+      const {center,tip}=spiroGeometry(angle,gear);
+      assert.ok(Math.abs(Math.hypot(center.x,center.y)+radius-1)<1e-12);
+      assert.ok(Math.hypot(tip.x-center.x,tip.y-center.y)<=radius+1e-12);
+      assert.ok(Math.hypot(tip.x,tip.y)<=1+1e-12);
+    }
+  }
+});
+test('rolling circle yields the classical hypocycloid and closes for rational ratios',()=>{
+  const gear=spiroStart({x:1,y:0},0,3);
+  const p=spiroGeometry(Math.PI/2,gear).tip;
+  assert.ok(Math.abs(p.x+1/3)<1e-12);
+  assert.ok(Math.abs(p.y-2/3)<1e-12);
+  const g=spiroStart({x:.9,y:0},0,3.5);
+  const a=spiroGeometry(0,g).tip,b=spiroGeometry(2*TAU,g).tip;
+  assert.ok(Math.hypot(a.x-b.x,a.y-b.y)<1e-12);
+});
+test('spirograph samples remain continuous at maximum speed and both directions',()=>{
+  for(const ratio of [2,3.5,20])for(const direction of [-1,1]){
+    const gear=spiroStart({x:1,y:0},0,ratio);
+    const points=spiroStrokeSamples(.1,.1+direction*MAX_SPEED*.05,gear);
+    for(let i=1;i<points.length;i++)assert.ok(Math.hypot(points[i].x-points[i-1].x,points[i].y-points[i-1].y)<=.00200001);
+  }
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {advance,angleDelta,toDisc,strokeSamples,axisPoint,axisStrokeSamples,axisRotation,retuneAxis,TAU,MAX_SPEED,cameraSampleTime,discLayout,spiroStart,spiroGeometry,spiroStrokeSamples} from '../public/physics.js';
+import {advance,angleDelta,toDisc,strokeSamples,axisPoint,axisStrokeSamples,axisRotation,retuneAxis,TAU,MAX_SPEED,cameraSampleTime,discLayout,spiroStart,spiroGeometry,spiroStrokeSamples,spiroFreeze,spiroMoveGear} from '../public/physics.js';
 test('inertia is frame-rate independent',()=>{
   const one=advance(0,40,1);let many={angle:0,speed:40};
   for(let i=0;i<120;i++)many=advance(many.angle,many.speed,1/120);
@@ -152,5 +152,46 @@ test('spirograph samples remain continuous at maximum speed and both directions'
     const gear=spiroStart({x:1,y:0},0,ratio);
     const points=spiroStrokeSamples(.1,.1+direction*MAX_SPEED*.05,gear);
     for(let i=1;i<points.length;i++)assert.ok(Math.hypot(points[i].x-points[i-1].x,points[i].y-points[i-1].y)<=.00200001);
+  }
+});
+
+test('unrestricted pen starts exactly at any selected position',()=>{
+  for(const outside of [false,true])for(const point of [{x:-.7,y:.2},{x:0,y:0},{x:.9,y:-.1}]){
+    const gear=spiroStart(point,2,3.5,.4,.48,outside);
+    const actual=spiroGeometry(2,gear).tip;
+    assert.ok(Math.hypot(actual.x-point.x,actual.y-point.y)<1e-12);
+  }
+});
+test('outside rolling yields an epicycloid and no-slip tangency',()=>{
+  const gear=spiroStart({x:1,y:0},0,3,0,1,true);
+  const p=spiroGeometry(Math.PI/2,gear);
+  assert.ok(Math.abs(p.center.y-4/3)<1e-12);
+  assert.ok(Math.abs(p.tip.x+1/3)<1e-12);
+  for(const angle of [0,.4,2,8]){
+    const {center,radius,ring}=spiroGeometry(angle,gear);
+    assert.ok(Math.abs(Math.hypot(center.x,center.y)-radius-ring)<1e-12);
+  }
+});
+test('freeze preserves center and tip and drag switches side with discrete gear sizes',()=>{
+  for(const outside of [false,true]){
+    const gear=spiroStart({x:-.6,y:.2},.1,3.5,1,.48,outside);
+    const now=8.7,a=spiroGeometry(now,gear),frozen=spiroFreeze(gear,now),b=spiroGeometry(now,frozen);
+    for(const k of ['center','tip'])assert.ok(Math.hypot(a[k].x-b[k].x,a[k].y-b[k].y)<1e-12);
+    for(const x of [.1,.32,.49,.65,.95]){
+      const moved=spiroMoveGear(gear,now,{x,y:0});
+      assert.equal(moved.outside,x>.48);
+      assert.ok(Math.abs(72/moved.ratio-Math.round(72/moved.ratio))<1e-12);
+      assert.ok(moved.ratio>=2&&moved.ratio<=12);
+      assert.ok(Math.abs(moved.dx-frozen.dx)<1e-12);
+    }
+  }
+});
+test('long pen arms sample smoothly in both rolling modes',()=>{
+  for(const outside of [false,true])for(const ratio of [2,3.5,12]){
+    const gear=spiroStart({x:-.8,y:.3},0,ratio,0,.48,outside);
+    for(const sign of [-1,1]){
+      const points=spiroStrokeSamples(.1,.1+sign*MAX_SPEED*.05,gear);
+      for(let i=1;i<points.length;i++)assert.ok(Math.hypot(points[i].x-points[i-1].x,points[i].y-points[i-1].y)<=.00200001);
+    }
   }
 });
